@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101a30">
+<title>2027 dans world</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap">
+<style>
+/* Colors that never change. The sky colors change per question, see STEPS below. */
+:root { --night: #0b1322; --text: #f3eee9; --soft: #aeb9cc; --sun: #ffd9a0; }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--night); color: var(--text); font-family: Figtree, system-ui, sans-serif; }
+button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--sun); outline-offset: 3px; }
+
+.app { min-height: 100svh; display: flex; flex-direction: column; }
+
+/* The sky: four flat bands with the sun behind the horizon */
+.sky { position: relative; height: 44svh; min-height: 200px; flex: none; overflow: hidden; }
+.band { position: absolute; left: 0; right: 0; bottom: 0; transition: background-color .9s ease; }
+.band:nth-child(1) { top: 0; }
+.band:nth-child(2) { top: 43.6%; }
+.band:nth-child(3) { top: 67.2%; }
+.band:nth-child(4) { top: 84.1%; }
+.sun { position: absolute; left: 50%; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%;
+  background: var(--sun); transition: top .9s cubic-bezier(.3,1.5,.5,1); }
+
+/* The sun's reflection on the water */
+.water { height: 46px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 7px; padding-top: 5px; }
+.water i { height: 3px; transition: background-color .9s ease; }
+
+.top { position: absolute; z-index: 1; left: 0; right: 0; top: 0; max-width: 496px; margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 20px) 28px 0; display: flex; justify-content: space-between; align-items: center;
+  font-size: 17px; font-weight: 600; min-height: 64px; }
+.top button { min-height: 44px; padding: 0; font-weight: 500; }
+
+main { flex: 1; width: 100%; max-width: 496px; margin: 0 auto; padding: 0 28px calc(env(safe-area-inset-bottom) + 28px);
+  display: flex; flex-direction: column; }
+.view { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+h1 { margin: 0; font-size: 30px; line-height: 1.15; font-weight: 500; letter-spacing: -.01em; text-wrap: balance; }
+h1:focus { outline: none; }
+.hint { font-size: 16px; line-height: 1.4; color: var(--soft); }
+textarea { flex: 1; min-height: 120px; width: 100%; resize: none; padding: 16px; border: 1px solid #5d6c86; border-radius: 14px;
+  background: #131e33; color: var(--text); font: inherit; font-size: 17px; line-height: 1.45; }
+textarea::placeholder { color: #8794ab; opacity: 1; }
+
+.nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 17px; }
+.nav button { min-width: 92px; height: 48px; }
+#back { text-align: left; padding: 0; font-weight: 500; }
+#next { border-radius: 24px; background: var(--sun); color: var(--night); font-weight: 600; padding: 0 22px; }
+.dots { display: flex; gap: 8px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: #4b5a75; }
+.dots i.on { background: var(--sun); }
+
+.list { list-style: none; margin: 0; padding: 0; }
+.list button { width: 100%; padding: 14px 0; text-align: left; border-top: 1px solid #26334d; }
+.list li:first-child button { border-top: 0; }
+.list span { display: block; font-size: 15px; line-height: 1.4; color: var(--soft); }
+.list b { display: block; margin-top: 2px; font-size: 18px; line-height: 1.4; font-weight: 500;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+#warn { margin: 0; font-size: 15px; color: var(--sun); }
+
+@media (prefers-reduced-motion: reduce) { .band, .sun, .water i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><div>2027</div><button id="all" type="button">See it all</button></div>
+  <div class="sky" aria-hidden="true">
+    <div class="band"></div><div class="band"></div><div class="band"></div><div class="band"></div>
+    <div class="sun"></div>
+  </div>
+  <div class="water" aria-hidden="true">
+    <i style="width:166px"></i><i style="width:114px"></i><i style="width:74px"></i><i style="width:38px"></i>
+  </div>
+
+  <main>
+    <p id="warn" role="alert" hidden>This browser isn't letting me save, so copy anything you want to keep.</p>
+
+    <!-- One question at a time -->
+    <section class="view" id="ask" hidden>
+      <h1 id="question" tabindex="-1"></h1>
+      <div class="hint" id="hint"></div>
+      <textarea id="answer" aria-labelledby="question" aria-describedby="hint"></textarea>
+      <div class="nav">
+        <button id="back" type="button">Back</button>
+        <div class="dots" id="dots" aria-hidden="true"></div>
+        <button id="next" type="button"></button>
+      </div>
+    </section>
+
+    <!-- Everything you wrote -->
+    <section class="view" id="home" hidden>
+      <h1 id="homeTitle" tabindex="-1">Your 2027</h1>
+      <ul class="list" id="list"></ul>
+    </section>
+  </main>
+</div>
+
+<script>
+// Each question. "sun" is how far down the sky the sun sits (smaller = higher).
+// "sky" is the four band colors, top to bottom. Change any words here and the app follows.
+// Leave each "id" alone: it's how your saved answers find their question.
+const STEPS = [
+  { id: 'look', q: 'How do I want 2027 to look?', hint: 'Close your eyes. What do you see?', eg: 'Slow coffee, loud music, more sunshine…',
+    sun: 103, sky: ['#101a30', '#18233f', '#26304f', '#4a3f5c'] },
+  { id: 'accomplish', q: 'What do I want to accomplish?', hint: 'Big wins, tiny wins, all of it counts.', eg: 'Finally finish that…',
+    sun: 94, sky: ['#141f3a', '#222c4e', '#41385c', '#7d4a5c'] },
+  { id: 'leaving', q: 'What am I not going back to?', hint: 'Say it out loud, then wave it goodbye.', eg: 'Bye forever to…',
+    sun: 83, sky: ['#1b2847', '#33375e', '#694764', '#b3605a'] },
+  { id: 'goals', q: 'What are my goals?', hint: 'Pick one you’d high-five yourself for.', eg: 'By December I’ll have…',
+    sun: 71, sky: ['#243458', '#47466f', '#8d566a', '#d67c5c'] },
+  { id: 'dreams', q: 'What are my dreams?', hint: 'No plan needed. Go big.', eg: 'Wouldn’t it be wild if…',
+    sun: 58, sky: ['#2d4169', '#5b5a80', '#b06f73', '#ea9a68'] },
+  { id: 'future', q: 'How do I set up 2028 for future me?', hint: 'Leave him something good.', eg: 'Future me will thank me for…',
+    sun: 48, sky: ['#35507c', '#7277a0', '#cf9590', '#f6bd84'] }
+];
+
+const KEY = '2027-dans-world';
+const $ = (id) => document.getElementById(id);
+let answers = {};
+let step = 0;
+
+// Answers live only in this browser, on this device.
+try { answers = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { answers = {}; }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(answers)); $('warn').hidden = true; }
+  catch { $('warn').hidden = false; }
+}
+
+const written = (s) => (answers[s.id] || '').trim();
+
+function paintSky(s) {
+  document.querySelectorAll('.band').forEach((b, i) => { b.style.backgroundColor = s.sky[i]; });
+  document.querySelectorAll('.water i').forEach((r) => { r.style.backgroundColor = s.sky[3]; });
+  document.querySelector('.sun').style.top = s.sun + '%';
+}
+
+function labelButtons() {
+  const last = step === STEPS.length - 1;
+  $('next').textContent = last ? 'All done!' : written(STEPS[step]) ? 'Next' : 'Skip';
+  $('all').hidden = !STEPS.some(written);
+}
+
+function showQuestion(i, focus = true) {
+  step = i;
+  const s = STEPS[i];
+  $('home').hidden = true;
+  $('ask').hidden = false;
+  $('question').textContent = s.q;
+  $('hint').textContent = s.hint;
+  $('answer').placeholder = s.eg;
+  $('answer').value = answers[s.id] || '';
+  $('back').style.visibility = i === 0 ? 'hidden' : 'visible';
+  $('dots').replaceChildren(...STEPS.map((_, n) => {
+    const d = document.createElement('i');
+    if (n === i) d.className = 'on';
+    return d;
+  }));
+  labelButtons();
+  paintSky(s);
+  scrollTo(0, 0);
+  if (focus) $('question').focus({ preventScroll: true });
+}
+
+function showHome(focus = true) {
+  $('ask').hidden = true;
+  $('home').hidden = false;
+  $('all').hidden = true;
+  $('list').replaceChildren(...STEPS.map((s, i) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    const q = document.createElement('span');
+    q.textContent = s.q;
+    b.append(q);
+    if (written(s)) {
+      const a = document.createElement('b');
+      a.textContent = written(s);
+      b.append(a);
+    }
+    b.onclick = () => showQuestion(i);
+    li.append(b);
+    return li;
+  }));
+  paintSky(STEPS[STEPS.length - 1]);
+  scrollTo(0, 0);
+  if (focus) $('homeTitle').focus({ preventScroll: true });
+}
+
+$('answer').oninput = (e) => { answers[STEPS[step].id] = e.target.value; save(); labelButtons(); };
+$('back').onclick = () => showQuestion(step - 1);
+$('next').onclick = () => (step === STEPS.length - 1 ? showHome() : showQuestion(step + 1));
+$('all').onclick = () => showHome();
+
+// First visit starts in the dark at question one. After that, you open to the sun already up.
+STEPS.some(written) ? showHome(false) : showQuestion(0, false);
+</script>
+</body>
+</html>
