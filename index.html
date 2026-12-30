@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101a30">
 <title>2027 dans world</title>
+<meta name="claude:search" content="A calm year-planning journal for 2027. It asks six questions, one screen at a time, and a sun rises over water a little more with each answer. At the end, one page shows every answer to reread and edit. Also: yearly reflection, goals and dreams planner, new year journal.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap">
 <style>
 /* Colors that never change. The sky colors change per question, see STEPS below. */
@@ -12,7 +13,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--night); color: var(--text); font-family: Figtree, system-ui, sans-serif; }
+body { color-scheme: dark; background: var(--night); color: var(--text); font-family: Figtree, system-ui, sans-serif; }
 button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--sun); outline-offset: 3px; }
@@ -62,7 +63,7 @@ textarea::placeholder { color: #8794ab; opacity: 1; }
 .list span { display: block; font-size: 15px; line-height: 1.4; color: var(--soft); }
 .list b { display: block; margin-top: 2px; font-size: 18px; line-height: 1.4; font-weight: 500;
   white-space: pre-wrap; overflow-wrap: anywhere; }
-#warn { margin: 0; font-size: 15px; color: var(--sun); }
+#warn { margin: 0 0 14px; font-size: 15px; color: var(--sun); }
 
 @media (prefers-reduced-motion: reduce) { .band, .sun, .water i { transition: none; } }
 </style>
@@ -79,7 +80,7 @@ textarea::placeholder { color: #8794ab; opacity: 1; }
   </div>
 
   <main>
-    <p id="warn" role="alert" hidden>This browser isn't letting me save, so copy anything you want to keep.</p>
+    <p id="warn" role="alert" hidden></p>
 
     <!-- One question at a time -->
     <section class="view" id="ask" hidden>
@@ -125,12 +126,106 @@ const $ = (id) => document.getElementById(id);
 let answers = {};
 let step = 0;
 
-// Answers live only in this browser, on this device.
-try { answers = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { answers = {}; }
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(answers)); $('warn').hidden = true; }
-  catch { $('warn').hidden = false; }
+/* ---------- Saving ----------
+   Every keystroke saves on this device first. When the app is opened from its Claude link,
+   answers also go to your private space there, which is how your phone and Mac match.
+   Opened as a plain file, it only saves on this device. */
+let sync = {};       // per question: base = last text the cloud confirmed, sent = last text we sent it
+let localOk = true;
+let cloud = null;    // your private collection, once connected
+let cloudNote = '';
+const busy = {}, timers = {};
+
+try {
+  answers = JSON.parse(localStorage.getItem(KEY)) || {};
+  sync = JSON.parse(localStorage.getItem(KEY + '-sync')) || {};
+} catch { localOk = false; }
+
+function note() {
+  const text = cloudNote || (localOk || cloud ? '' : "This browser isn't letting me save, so copy anything you want to keep.");
+  $('warn').textContent = text;
+  $('warn').hidden = !text;
 }
+function saveLocal() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(answers));
+    localStorage.setItem(KEY + '-sync', JSON.stringify(sync));
+    localOk = true;
+  } catch { localOk = false; }
+  note();
+}
+
+const textOf = (id) => answers[id] || '';
+const baseOf = (id) => (sync[id] && sync[id].base) || '';
+const unsent = (id) => textOf(id) !== baseOf(id);
+
+function saveSoon(id, wait = 700) {
+  clearTimeout(timers[id]);
+  timers[id] = setTimeout(() => push(id), wait);
+}
+async function push(id) {
+  clearTimeout(timers[id]);
+  if (!cloud || busy[id] || !unsent(id)) return;   // one write at a time per question
+  busy[id] = true;
+  const text = textOf(id);
+  sync[id] = { base: baseOf(id), sent: text };
+  saveLocal();
+  let ok = false;
+  try {
+    await cloud.doc(id).set({ text });
+    sync[id] = { base: text, sent: text };
+    ok = true;
+    cloudNote = '';
+  } catch {
+    cloudNote = localOk ? "Saved on this device. It'll reach your other one when the connection's back."
+                        : "I can't save right now, so copy anything you want to keep.";
+  }
+  busy[id] = false;
+  saveLocal();
+  if (unsent(id)) saveSoon(id, ok ? 700 : 8000);
+}
+const pushAll = () => STEPS.forEach((s) => push(s.id));
+
+// Something arrived from the cloud. Never throw away words: if both devices changed
+// the same answer, keep both, one after the other.
+function receive(id, text) {
+  const s = sync[id] || {};
+  const mine = textOf(id);
+  if (busy[id] || text === baseOf(id)) return;
+  if (text === mine || !unsent(id)) answers[id] = text;
+  else if (text !== s.sent && !mine.includes(text)) answers[id] = text.includes(mine) ? text : mine + '\n\n' + text;
+  sync[id] = { base: text, sent: text };
+}
+
+async function connect() {
+  const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+  const me = db && user ? await user.id() : null;
+  if (!me) throw new Error('not signed in');
+  const mine = db.collection('data/users/' + me);
+  await new Promise((done, fail) => {
+    mine.onSnapshot((snap) => {
+      if (snap.metadata.fromCache) return;         // wait for the real, current copy
+      snap.docs.forEach((d) => {
+        if (STEPS.some((s) => s.id === d.id)) receive(d.id, String(d.data().text ?? ''));
+      });
+      cloud = mine;
+      cloudNote = '';
+      saveLocal();
+      refresh();
+      STEPS.forEach((s) => { if (unsent(s.id)) saveSoon(s.id); });
+      done();
+    }, (e) => {
+      cloud = null;
+      cloudNote = 'Not syncing right now. Reopen the app to reconnect.';
+      note();
+      fail(e);
+    });
+  });
+}
+
+addEventListener('online', pushAll);
+addEventListener('pagehide', pushAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pushAll(); });
 
 const written = (s) => (answers[s.id] || '').trim();
 
@@ -192,13 +287,61 @@ function showHome(focus = true) {
   if (focus) $('homeTitle').focus({ preventScroll: true });
 }
 
-$('answer').oninput = (e) => { answers[STEPS[step].id] = e.target.value; save(); labelButtons(); };
+$('answer').oninput = (e) => {
+  const id = STEPS[step].id;
+  answers[id] = e.target.value;
+  saveLocal();
+  saveSoon(id);
+  labelButtons();
+};
+
+// Show new answers without moving you off the screen you're on.
+function refresh() {
+  if (!started) return;
+  if (!$('home').hidden) return showHome(false);
+  const box = $('answer'), text = textOf(STEPS[step].id);
+  if (box.value !== text) {
+    const at = box.selectionStart;
+    box.value = text;
+    if (document.activeElement === box) box.setSelectionRange(at, at);
+  }
+  labelButtons();
+}
 $('back').onclick = () => showQuestion(step - 1);
 $('next').onclick = () => (step === STEPS.length - 1 ? showHome() : showQuestion(step + 1));
 $('all').onclick = () => showHome();
 
 // First visit starts in the dark at question one. After that, you open to the sun already up.
-STEPS.some(written) ? showHome(false) : showQuestion(0, false);
+let started = false;
+function start(screen) {
+  if (started) return;
+  started = true;
+  if (typeof screen === 'number') showQuestion(screen, false);
+  else if (screen === 'home' || STEPS.some(written)) showHome(false);
+  else showQuestion(0, false);
+}
+
+function boot(kept) {
+  if (kept && kept.answers) { answers = kept.answers; sync = kept.sync || {}; start(kept.screen); }
+  paintSky(STEPS[started && !$('home').hidden ? STEPS.length - 1 : step]);
+  if (!window.claude?.use) return start();
+  if (STEPS.some(written)) start();
+  // A new device waits a moment for your answers, so it doesn't look empty.
+  const giveUp = setTimeout(() => {
+    cloudNote = "Can't reach your synced answers yet. What you write is kept on this device.";
+    note();
+    start();
+  }, 10000);
+  connect().catch(() => {
+    cloudNote = cloudNote || "Not syncing. Open this while you're signed in to Claude to match your other device.";
+    note();
+  }).finally(() => { clearTimeout(giveUp); start(); });
+}
+
+// If the app updates while it's open, keep your place.
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ answers, sync, screen: !started ? null : $('home').hidden ? step : 'home' }));
+if (hot?.ready) hot.ready(boot); else boot(hot?.data);
 </script>
 </body>
 </html>
